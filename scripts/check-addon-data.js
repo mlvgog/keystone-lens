@@ -31,10 +31,15 @@ const SUMMARY = `(function()
   return table.concat(out, ";")
 end)()`;
 
+// A popular build is at least two similar players (src/main/builds.js). With fewer players than this
+// in a spec, it can happen that no dungeon has such a pair: thin data, not broken data.
+const FEW_PLAYERS = 10;
+
 /**
  * { specs: [{ specId, source, players, builds, talents, dungeons, dungeonsWithBuilds, consumables }],
  *   problems: [], warnings: [] }. Missing consumables are a warning only: they depend on how many of
- * the players' runs were logged with the Raider.IO client.
+ * the players' runs were logged with the Raider.IO client. So are missing dungeon builds in a spec
+ * with fewer than FEW_PLAYERS players.
  */
 function checkAddonData(text, { minSpecs = 1 } = {}) {
   const problems = [];
@@ -57,16 +62,19 @@ function checkAddonData(text, { minSpecs = 1 } = {}) {
       })
     : [];
   if (specs.length < minSpecs) problems.push(`Only ${specs.length} specs load in the addon (at least ${minSpecs} expected)`);
+  const warnings = [];
   for (const s of specs) {
     const what = [];
     if (s.source !== 'bundle') what.push(`source ${s.source}`);
     if (!s.players) what.push('no players');
     if (!s.builds) what.push('no builds');
     if (!s.talents) what.push('no talents');
-    if (!s.dungeonsWithBuilds) what.push('no dungeon builds');
+    if (!s.dungeonsWithBuilds) {
+      if (s.dungeons && s.players && s.players < FEW_PLAYERS) warnings.push(`Spec ${s.specId}: no dungeon builds, only ${s.players} players`);
+      else what.push('no dungeon builds');
+    }
     if (what.length) problems.push(`Spec ${s.specId}: ${what.join(', ')}`);
   }
-  const warnings = [];
   const without = specs.filter((s) => !s.consumables);
   if (without.length) warnings.push(`No consumables for ${without.length} of ${specs.length} specs: ${without.map((s) => s.specId).join(', ')}`);
   // The window with the first spec, as a player of a spec without data would see it.

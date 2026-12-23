@@ -165,6 +165,16 @@ test("the week's data file is checked in the addon before it is uploaded", async
   assert.deepEqual(noConsumables.problems, []);
   assert.deepEqual(noConsumables.warnings, ['No consumables for 3 of 3 specs: 63, 64, 261']);
 
+  // A spec with few players may have no two alike in any dungeon: a warning. With more players it's a problem.
+  const withoutDungeonBuilds = (players) =>
+    checkAddonData(`${data}
+      local spec = KeystoneLensBundledData.specs[63]
+      spec.sample = ${players}
+      for _, d in pairs(spec.dungeons) do d.builds = {} end`, { minSpecs: 3 });
+  assert.deepEqual(withoutDungeonBuilds(9).problems, []);
+  assert.deepEqual(withoutDungeonBuilds(9).warnings, ['Spec 63: no dungeon builds, only 9 players']);
+  assert.deepEqual(withoutDungeonBuilds(10).problems, ['Spec 63: no dungeon builds']);
+
   // Too few specs, a spec without builds, and a file the game can't read all fail the check.
   assert.match(checkAddonData(data, { minSpecs: 20 }).problems.join('\n'), /Only 3 specs load in the addon \(at least 20 expected\)/);
   const noBuilds = data.replace(/builds = \{/g, 'oldBuilds = {');
