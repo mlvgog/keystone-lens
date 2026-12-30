@@ -4,11 +4,16 @@
 // loads KeystoneLens_DB/Data.lua and the addon in a Lua 5.1 VM with the stand-in WoW API the
 // tests use (test/helpers/wow_stub.lua), reads every spec and dungeon through the addon's own
 // functions, and opens the /kl window. Any Lua error or empty spec fails the check.
+// A spec with few players can really have no popular builds (a build needs two players who share
+// it): that is a warning, unless too many specs lack them.
 //
 //   node scripts/check-addon-data.js build/addon/KeystoneLens_DB/Data.lua [--min-specs 20]
 
 const fs = require('fs');
 const addon = require('../test/helpers/addon');
+
+const FEW_PLAYERS = 20; // specs with fewer players may lack popular builds...
+const MAX_WITHOUT_BUILDS = 0.25; // ...in at most this share of the specs (always at least one)
 
 // Per spec: specID|source|players|builds|talents|dungeons|dungeons with builds|players with consumables
 const SUMMARY = `(function()
@@ -34,7 +39,8 @@ end)()`;
 /**
  * { specs: [{ specId, source, players, builds, talents, dungeons, dungeonsWithBuilds, consumables }],
  *   problems: [], warnings: [] }. Missing consumables are a warning only: they depend on how many of
- * the players' runs were logged with the Raider.IO client.
+ * the players' runs were logged with the Raider.IO client. So are missing builds of a few specs with
+ * few players; the addon then says that no build is shared by two or more of them.
  */
 function checkAddonData(text, { minSpecs = 1 } = {}) {
   const problems = [];
@@ -57,16 +63,22 @@ function checkAddonData(text, { minSpecs = 1 } = {}) {
       })
     : [];
   if (specs.length < minSpecs) problems.push(`Only ${specs.length} specs load in the addon (at least ${minSpecs} expected)`);
+  const warnings = [];
+  const lacksBuilds = (s) => !s.builds || !s.dungeonsWithBuilds;
+  const tooMany = specs.filter(lacksBuilds).length > Math.max(1, specs.length * MAX_WITHOUT_BUILDS);
   for (const s of specs) {
     const what = [];
+    const builds = [];
     if (s.source !== 'bundle') what.push(`source ${s.source}`);
     if (!s.players) what.push('no players');
-    if (!s.builds) what.push('no builds');
     if (!s.talents) what.push('no talents');
-    if (!s.dungeonsWithBuilds) what.push('no dungeon builds');
+    if (!s.dungeons) what.push('no dungeons');
+    if (!s.builds) builds.push('no builds');
+    if (!s.dungeonsWithBuilds) builds.push('no dungeon builds');
+    if (builds.length && s.players < FEW_PLAYERS && !tooMany) warnings.push(`Spec ${s.specId}: ${builds.join(', ')} (only ${s.players} players)`);
+    else what.push(...builds);
     if (what.length) problems.push(`Spec ${s.specId}: ${what.join(', ')}`);
   }
-  const warnings = [];
   const without = specs.filter((s) => !s.consumables);
   if (without.length) warnings.push(`No consumables for ${without.length} of ${specs.length} specs: ${without.map((s) => s.specId).join(', ')}`);
   // The window with the first spec, as a player of a spec without data would see it.

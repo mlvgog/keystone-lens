@@ -172,3 +172,33 @@ test("the week's data file is checked in the addon before it is uploaded", async
   assert.throws(() => checkAddonData(data.replace('KeystoneLensBundledData.specs[63] =', 'KeystoneLensBundledData.specs[63] = = ')));
   fs.rmSync(out, { recursive: true, force: true });
 });
+
+test('a spec with few players who share no build does not stop the week', async () => {
+  const out = tmp();
+  const res = await buildAddonData({ out, deps: stubDeps(), minPlayers: 1, minSpecs: 3, log: () => {} });
+  const data = fs.readFileSync(path.join(res.dir, 'Data.lua'), 'utf8');
+  // Change one spec's line of the data file.
+  const edit = (text, specId, fn) => text.split('\n').map((l) => (l.startsWith(`KeystoneLensBundledData.specs[${specId}] =`) ? fn(l) : l)).join('\n');
+  const noDungeonBuilds = (l) => {
+    const at = l.indexOf('dungeons = {');
+    return l.slice(0, at) + l.slice(at).replace(/builds = \{/g, 'oldBuilds = {');
+  };
+  const noBuilds = (l) => l.replace(/builds = \{/g, 'oldBuilds = {');
+
+  // 23 December 2026: 5 Marksmanship Hunters, no two with the same build in any dungeon.
+  const thin = checkAddonData(edit(data, 63, noDungeonBuilds), { minSpecs: 3 });
+  assert.deepEqual(thin.problems, []);
+  assert.deepEqual(thin.warnings, ['Spec 63: no dungeon builds (only 6 players)']);
+
+  // No shared build at all: the window still opens without errors.
+  const none = checkAddonData(edit(data, 63, noBuilds), { minSpecs: 3 });
+  assert.deepEqual(none.problems, []);
+  assert.deepEqual(none.warnings, ['Spec 63: no builds, no dungeon builds (only 6 players)']);
+
+  // Many players without a shared build, or many such specs, is broken data.
+  const many = edit(data, 63, (l) => noDungeonBuilds(l).replace(/sample = 6\b/, 'sample = 50'));
+  assert.deepEqual(checkAddonData(many, { minSpecs: 3 }).problems, ['Spec 63: no dungeon builds']);
+  const two = edit(edit(data, 63, noDungeonBuilds), 64, noDungeonBuilds);
+  assert.deepEqual(checkAddonData(two, { minSpecs: 3 }).problems, ['Spec 63: no dungeon builds', 'Spec 64: no dungeon builds']);
+  fs.rmSync(out, { recursive: true, force: true });
+});
